@@ -1,0 +1,60 @@
+name: Build Vitrine beta.29
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    env:
+      THEOS: ${{ github.workspace }}/theos
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: My-Name-Is-Jeff/vitrine
+          ref: v1.0.0-beta.29
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+        with:
+          xcode-version: latest-stable
+      - uses: actions/checkout@v5
+        with:
+          repository: theos/theos
+          ref: cdc3404953920f96877a4701ed083f64616d7d4c
+          path: theos
+          submodules: recursive
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          brew install make openssl@3
+          python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git@740d3716dcd98c20c000f12cdb88f1f0b2a533a4
+          ln -s "$(python3 -c 'import cyan; print(cyan.__path__[0])')/tools/Darwin/$(uname -m)/ldid" /usr/local/bin/ldid
+          command -v ldid
+          command -v lzma
+      - name: Retrieve and verify encrypted input
+        env:
+          BUILD_PASSPHRASE: ${{ secrets.BUILD_PASSPHRASE }}
+        run: |
+          test -n "$BUILD_PASSPHRASE"
+          mkdir -p ipa
+          curl --fail --silent --show-error --location --retry 3 'https://github.com/marreley/vitrine-build/releases/download/build-input/spotify.ipa.enc' -o "$RUNNER_TEMP/spotify.ipa.enc"
+          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/spotify.ipa.enc" -out ipa/spotify.ipa -pass env:BUILD_PASSPHRASE
+          echo 'af6e65d33ce348ab8b2fc18addb0d0c36aaa1d350222a6490bdb23d4a61368de  ipa/spotify.ipa' | shasum -a 256 -c -
+      - name: Build Vitrine IPA
+        run: make release PIXIE=0 CLOVER=0 EEVEE_ICONS=0 SAFARI_LINKS=0
+      - name: Encrypt the build result
+        env:
+          BUILD_PASSPHRASE: ${{ secrets.BUILD_PASSPHRASE }}
+        run: |
+          mkdir -p encrypted-output
+          for f in out/*.ipa; do
+            test -f "$f"
+            "$(brew --prefix openssl@3)/bin/openssl" enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$f" -out "encrypted-output/$(basename "$f").enc" -pass env:BUILD_PASSPHRASE
+          done
+      - uses: actions/upload-artifact@v5
+        with:
+          name: vitrine-beta29-encrypted
+          path: encrypted-output/*.ipa.enc
+          retention-days: 7
+          if-no-files-found: error
