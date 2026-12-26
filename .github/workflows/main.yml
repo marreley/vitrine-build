@@ -1,6 +1,11 @@
 name: Build Vitrine beta.29
 on:
   workflow_dispatch:
+    inputs:
+      eevee_icons:
+        description: Add all EeveeSpotify app icons
+        type: boolean
+        default: true
 permissions:
   contents: read
 jobs:
@@ -43,7 +48,7 @@ jobs:
           "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/spotify.ipa.enc" -out ipa/spotify.ipa -pass env:BUILD_PASSPHRASE
           echo 'af6e65d33ce348ab8b2fc18addb0d0c36aaa1d350222a6490bdb23d4a61368de  ipa/spotify.ipa' | shasum -a 256 -c -
       - name: Build Vitrine IPA
-        run: make release PIXIE=0 CLOVER=0 EEVEE_ICONS=0 SAFARI_LINKS=0
+        run: make release PIXIE=0 CLOVER=0 EEVEE_ICONS=${{ inputs.eevee_icons && '1' || '0' }} SAFARI_LINKS=0
       - name: Encrypt the build result
         env:
           BUILD_PASSPHRASE: ${{ secrets.BUILD_PASSPHRASE }}
@@ -55,7 +60,7 @@ jobs:
           done
       - uses: actions/upload-artifact@v5
         with:
-          name: vitrine-beta29-encrypted
+          name: vitrine-beta29-${{ inputs.eevee_icons && 'all-icons' || 'standard' }}-encrypted
           path: encrypted-output/*.ipa.enc
           retention-days: 7
           if-no-files-found: error
